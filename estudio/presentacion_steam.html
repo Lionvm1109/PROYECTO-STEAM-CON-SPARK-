@@ -247,15 +247,19 @@ input[type=range]{width:100%;height:44px;accent-color:var(--orange);cursor:point
 ).<span class="f">select</span>(
     col(<span class="s">"user_id"</span>).cast(<span class="s">"string"</span>),
     trim(col(<span class="s">"game_title"</span>)).alias(<span class="s">"game_title"</span>),
-    col(<span class="s">"value"</span>).cast(<span class="s">"double"</span>).alias(<span class="s">"hours"</span>),
-    <span class="f">log1p</span>(col(<span class="s">"value"</span>)).alias(<span class="s">"score"</span>))
+    col(<span class="s">"value"</span>).cast(<span class="s">"double"</span>).alias(<span class="s">"hours"</span>))
+
+<span class="c"># 6 pares (usuario, juego) repetidos → una fila sumando horas</span>
+df_clean = df_clean.groupBy(<span class="s">"user_id"</span>, <span class="s">"game_title"</span>) \
+    .agg(F.sum(<span class="s">"hours"</span>).alias(<span class="s">"hours"</span>)) \
+    .withColumn(<span class="s">"score"</span>, <span class="f">log1p</span>(col(<span class="s">"hours"</span>)))
 
 populares = df_clean.groupBy(<span class="s">"game_title"</span>).count() \
     .filter(col(<span class="s">"count"</span>) &gt;= <span class="k">15</span>)
 df_final = df_clean.join(populares.select(<span class="s">"game_title"</span>),
                          <span class="s">"game_title"</span>, <span class="s">"inner"</span>)
 df_final.write.parquet(<span class="s">"DATOS/steam_clean.parquet"</span>)</code></pre>
-    <p class="small muted"><b>Por qué cada regla:</b> 0.5 h descarta a quien solo abrió el juego. 15 jugadores evita juegos con tan pocos datos que cualquier coincidencia parecería significativa. El join <code>inner</code> con los populares es la forma de filtrar por una agregación.</p>
+    <p class="small muted"><b>Por qué cada regla:</b> 0.5 h descarta a quien solo abrió el juego. 15 jugadores evita juegos con tan pocos datos que cualquier coincidencia parecería significativa. Los duplicados se consolidan <b>antes</b> de contar jugadores, para que nadie cuente doble. El join <code>inner</code> con los populares es la forma de filtrar por una agregación.</p>
    </div>
   </div>
  </div>
@@ -436,7 +440,7 @@ agregado = pares.groupBy(<span class="s">"game_a"</span>, <span class="s">"game_
     <div class="panel stack"><h3>Sesgo hacia lo masivo</h3><p>Los juegos con muchos jugadores aparecen como vecinos de casi todo (Team Fortress 2 tiene 587 vecinos). Un recomendador real suele mezclar similitud con novedad.</p></div>
    </div>
    <div class="stack">
-    <div class="panel stack"><h3>Calidad de datos</h3><p>6 pares (usuario, juego) venían repetidos en el Parquet limpio; se consolidaron sumando horas antes del self-join para no inflar el producto punto.</p></div>
+    <div class="panel stack"><h3>Calidad de datos</h3><p>El CSV trae 6 pares (usuario, juego) con dos registros <code>play</code>. El notebook 01 los suma en una fila y el 02 verifica que no quede ninguno: un duplicado inflaría el producto punto del self-join.</p></div>
     <div class="panel stack"><h3>Siguiente paso posible</h3><p>Probar <code>pyspark.ml.recommendation.ALS</code> con <code>implicitPrefs=True</code>, que aprende factores latentes a partir de las horas, y compararlo con el mismo Hit Rate@10.</p></div>
     <p class="small muted">Colab ejecuta cada notebook en su propia máquina virtual: por eso 02 y 03 regeneran sus entradas si no existen.</p>
    </div>
@@ -456,7 +460,7 @@ agregado = pares.groupBy(<span class="s">"game_a"</span>, <span class="s">"game_
   <h2>De 200,000 eventos a una recomendación que le gana a la popularidad</h2>
   <div class="tl">
    <div><b>200,000</b><span>filas crudas de Kaggle</span><span class="small muted">CSV sin cabecera · <code>.toDF()</code></span></div>
-   <div><b>50,257</b><span>interacciones limpias</span><span class="small muted">play &gt; 0.5 h · ≥ 15 jugadores · log1p · sin duplicados</span></div>
+   <div><b>50,257</b><span>interacciones limpias</span><span class="small muted">play &gt; 0.5 h · sin duplicados · log1p · ≥ 15 jugadores</span></div>
    <div><b>811,042</b><span>co-ocurrencias del self-join</span><span class="small muted"><code>game_a &lt; game_b</code></span></div>
    <div><b>19,232</b><span>pares con ≥ 10 en común</span><span class="small muted">coseno con norma completa → Parquet</span></div>
    <div><b>31.4 %</b><span>Hit Rate@10</span><span class="small muted">vs 24.2 % de popularidad</span></div>
@@ -535,7 +539,7 @@ $("dotsLeg").innerHTML = grupos.map(([l, n, c]) => `<span style="--c:${c}">${l}:
 /* ---------- cap 2 y 3 ---------- */
 $("behav").innerHTML = bar("purchase (compras)", 129511, 129511, fmt(129511), "q") + bar("play (horas)", 70489, 129511, fmt(70489));
 const F = [[200000, "Registros crudos", "purchase + play"], [70489, "Solo play", "behavior == 'play'"], [59227, "Más de 0.5 horas", "value > 0.5"],
-  [50263, "Juegos con ≥ 15 jugadores", "670 juegos · steam_clean.parquet"], [50257, "Sin duplicados", "6 pares consolidados en el notebook 02"]];
+  [59221, "Sin duplicados", "6 pares (usuario, juego) sumados"], [50257, "Juegos con ≥ 15 jugadores", "670 juegos · steam_clean.parquet"]];
 $("funnel").innerHTML = F.map(([n, t, s], i) => `<div class="fstep"><div><div class="fbar" style="width:${n / 2000}%;background:${i > 2 ? "var(--orange)" : "var(--blue)"}">${Math.round(n / 2000)} %</div><small>${t} · <code>${esc(s)}</code></small></div><span class="num">${fmt(n)}</span></div>`).join("");
 
 /* ---------- cap 4: outliers ---------- */

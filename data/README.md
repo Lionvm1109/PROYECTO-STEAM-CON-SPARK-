@@ -24,8 +24,9 @@ en una carpeta `DATOS/` junto al notebook (en Colab: `/content/DATOS/`).
 
 | Archivo | Lo genera | Filas | Esquema |
 |---|---|---|---|
-| `DATOS/steam_clean.parquet` | `01_etl_steam.ipynb` | 50,263 | `game_title`, `user_id`, `hours`, `score = log1p(hours)` |
+| `DATOS/steam_clean.parquet` | `01_etl_steam.ipynb` | 50,257 | `game_title`, `user_id`, `hours`, `score = log1p(hours)` |
 | `DATOS/steam_similarity.parquet` | `02_modelo_similitud.ipynb` | 19,232 pares | `game_a`, `game_b`, `comunes`, `producto_punto`, `similitud`, `cos_comunes` |
 
-> Nota de calidad: `steam_clean.parquet` trae 6 pares (usuario, juego) repetidos; el notebook 02
-> los consolida sumando horas antes del self-join (50,257 interacciones únicas).
+> Nota de calidad: el CSV trae 6 pares (usuario, juego) con dos registros `play` (*Universe Sandbox*,
+> *Grand Theft Auto San Andreas*, *Sid Meier's Civilization IV*). El notebook 01 los consolida sumando horas
+> antes del filtro de popularidad, y el notebook 02 verifica que no quede ninguno.

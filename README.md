@@ -15,15 +15,16 @@ Este proyecto fue desarrollado para la materia de **Manejo Masivo de Datos** rep
    * **Esquema crudo:** `user_id` (String), `game_title` (String), `behavior` (`purchase` | `play`), `value` (Float: horas jugadas), `unused` (Int).
 2. **Transformación y Limpieza (`DATOS/steam_clean.parquet`):**
    * Filtrado exclusivo de interacciones reales (`behavior == 'play'` y `value > 0.5` horas).
+   * **Control de calidad:** 6 pares (usuario, juego) aparecen dos veces en el CSV; se consolidan sumando horas (59,227 → 59,221) antes del filtro de popularidad.
    * Normalización logarítmica de horas jugadas (`score = log1p(hours)`) para evitar sesgos por *outliers* (jugadores con miles de horas).
    * Poda de ruido: solo se conservan títulos con `>= 15` jugadores activos.
-   * **Volumen limpio:** ~50,263 interacciones válidas.
+   * **Volumen limpio:** 50,257 interacciones únicas (una fila por usuario y juego) de 670 juegos.
    * **Esquema Parquet:** `game_title` (String), `user_id` (String), `hours` (Double), `score` (Double).
 3. **Modelo Matemático (`DATOS/steam_similarity.parquet`):**
    * **Técnica:** *Self-Join* por `user_id` filtrando `game_a < game_b` para eliminar duplicados espejados (`A-B` / `B-A`) y auto-pares (`A-A`).
    * **Métrica:** Similitud del Coseno $\cos(\theta) = \frac{\sum (A \times B)}{\sqrt{\sum A^2} \times \sqrt{\sum B^2}}$ calculada sobre la columna `score` para pares con `>= 10` jugadores en común.
    * **Norma completa:** el numerador sale del *self-join* (solo usuarios que jugaron ambos), pero $\sqrt{\sum A^2}$ y $\sqrt{\sum B^2}$ se calculan con **todos** los jugadores de cada juego. Restringirlas a los usuarios en común hace que casi todo par valga 0.7–0.95 y empeora el modelo (ver evaluación).
-   * **Control de calidad:** se consolidan 6 pares (usuario, juego) repetidos sumando horas → 50,257 interacciones únicas.
+   * **Verificación:** el notebook 02 comprueba que no haya pares (usuario, juego) repetidos antes del self-join.
    * **Volumen:** 811,042 co-ocurrencias → 160,055 pares → **19,232 pares** con ≥ 10 jugadores en común (643 de 670 juegos con al menos un vecino).
    * **Esquema Parquet:** `game_a`, `game_b`, `comunes`, `producto_punto`, `similitud`, `cos_comunes`.
 4. **Capa de Consumo (`spark.sql` & Visualización):**
