@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recomendador Steam con Spark</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE everyday study deck told as a story: a player, a question, a villain, a twist, a verdict
+   IDEA a game launcher at night: each slide is a chapter screen, games are nodes in a library graph
+   PICTURE the real similarity graph on the cover; then the working mechanism on each slide (funnel, vectors, self-join grid, live recommender)
+   COLOUR deep launcher blue field, electric blue for games/data, Spark orange for operations, lime for hits
+   TYPE Chakra Petch for titles and big numbers, Inter for text, JetBrains Mono for code
+   LAYOUT one chapter per screen in a native horizontal scroller; text left, working picture right; stacks under 760px */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1620);--zone:light-dark(#edf3f9,#152231);--ink:light-dark(#0d1620,#e7eef5);--muted:light-dark(#4f5f70,#9db0c3);
+--line:light-dark(#d3dde8,#263a50);--blue:light-dark(#1268c4,#5db3ff);--blue2:light-dark(#cfe4fa,#173a5c);--orange:light-dark(#d4510f,#ff8c4a);
+--orange2:light-dark(#fde3d3,#3d2414);--lime:light-dark(#3f7d0a,#a3d94a);--lime2:light-dark(#e2f2cf,#24381a);--deep:#0f2b46;--deep2:#163b5e;
+--code:#0b1520;--codeink:#d9e4ee}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Segoe UI",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+h1,h2,h3{font-family:"Chakra Petch","Segoe UI",sans-serif;margin:0;line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
+h1{font-size:clamp(2.4rem,6.5vw,4.6rem);font-weight:700}
+h2{font-size:clamp(1.7rem,3.6vw,2.6rem);font-weight:700}
+h3{font-size:1.15rem;font-weight:600;letter-spacing:0}
+p{margin:0;max-width:66ch}
+.deck{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
+.deck::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always;overflow-y:auto;padding:clamp(20px,3.6vw,52px) max(16px,4vw)}
+.in{max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.lede{font-size:1.08rem;color:var(--muted)}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,44px);align-items:start}
+.two.eq{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.stack{display:flex;flex-direction:column;gap:14px}
+.panel{background:var(--zone);border-radius:10px;padding:clamp(14px,2vw,22px)}
+.big{font:700 clamp(2.2rem,5vw,3.6rem)/1 "Chakra Petch",sans-serif;letter-spacing:-.02em}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:12px}
+.kpi{border-top:3px solid var(--blue);padding-top:8px}
+.kpi b{display:block;font:700 clamp(1.6rem,3vw,2.2rem)/1.05 "Chakra Petch",sans-serif;white-space:nowrap}
+.kpi span{color:var(--muted);font-size:.92rem}
+code{font:.88em "JetBrains Mono",monospace;background:var(--blue2);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{margin:0;background:var(--code);color:var(--codeink);border-radius:8px;padding:14px 16px;overflow-x:auto;font:13.5px/1.6 "JetBrains Mono",monospace}
+pre code{background:none;padding:0;color:inherit;font-size:inherit;overflow-wrap:normal}
+.k{color:#ff9d5c}.s{color:#9ed98a}.c{color:#7f93a6;font-style:italic}.f{color:#73c2ff}
+.note{border-left:4px solid var(--orange);padding:6px 0 6px 14px;max-width:70ch}
+.good{color:var(--lime);font-weight:600}.bad{color:var(--orange);font-weight:600}
+.muted{color:var(--muted)}
+.small{font-size:.9rem}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--muted);font-size:13px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+button{font:600 15px/1 Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--blue)}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:40px;font-size:14px;font-weight:500;padding:0 12px;border-radius:20px}
+/* bars */
+.bars{display:grid;gap:9px}
+.row{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 5.2em;gap:10px;align-items:center;font-size:14.5px}
+.row .lab{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.track{height:24px;background:var(--zone);border-radius:5px;overflow:hidden}
+.fill{height:100%;background:var(--blue);border-radius:5px;transform-origin:left}
+.fill.o{background:var(--orange)}.fill.g{background:var(--lime)}.fill.q{background:var(--muted);opacity:.55}
+.on .fill{animation:grow .8s cubic-bezier(.2,.8,.2,1) both}
+.on .fill:nth-child(1){animation-delay:.05s}
+@keyframes grow{from{transform:scaleX(0)}}
+/* cover */
+.cover{background:var(--deep);color:#eef5fb}
+.cover .in{min-height:100%;justify-content:center}
+.cover .lede{color:#b9cde0}
+.cover .kpi{border-color:#5db3ff}.cover .kpi span{color:#b9cde0}
+.who{display:grid;gap:2px;color:#b9cde0;font-size:.95rem}.who strong{color:#fff}
+.fig{position:relative;min-height:340px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:Inter,sans-serif}
+.net .lbl{font-size:12.5px;fill:#d6e6f5;paint-order:stroke;stroke:#0f2b46;stroke-width:4px}
+.net .edge{stroke:#5db3ff;stroke-linecap:round}
+.on .net .edge{stroke-dasharray:var(--len) var(--len);animation:draw 1.6s ease-out both}
+@keyframes draw{from{stroke-dashoffset:var(--len)}to{stroke-dashoffset:0}}
+/* dots grid */
+.dots{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:4px}
+.dots i{aspect-ratio:1;border-radius:50%;background:var(--blue)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px;background:var(--c)}
+/* funnel */
+.fun{display:grid;gap:10px}
+.fstep{display:grid;grid-template-columns:minmax(0,1fr) 7em;gap:12px;align-items:center}
+.fbar{height:46px;border-radius:6px;background:var(--blue);display:flex;align-items:center;padding:0 12px;color:#fff;font-weight:600;white-space:nowrap;overflow:visible;transform-origin:left}
+.on .fbar{animation:grow .9s cubic-bezier(.2,.8,.2,1) both}
+.fstep:nth-child(2) .fbar{animation-delay:.15s}.fstep:nth-child(3) .fbar{animation-delay:.3s}.fstep:nth-child(4) .fbar{animation-delay:.45s}.fstep:nth-child(5) .fbar{animation-delay:.6s}
+.fstep .num{font:700 1.4rem "Chakra Petch",sans-serif;text-align:right;white-space:nowrap}
+.fstep small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+/* slider */
+input[type=range]{width:100%;height:44px;accent-color:var(--orange);cursor:pointer}
+.readout{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.vhist{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;align-items:end;height:170px;border-bottom:1px solid var(--line)}
+.vhist i{background:var(--blue);border-radius:3px 3px 0 0;transform-origin:bottom}
+.on .vhist i{animation:rise .8s ease-out both}
+@keyframes rise{from{transform:scaleY(0)}}
+.vlab{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;font-size:11.5px;color:var(--muted);text-align:center}
+/* self-join grid */
+.sj{display:grid;grid-template-columns:minmax(0,9em) repeat(4,minmax(0,1fr));gap:5px;font-size:13px}
+.sj .h{font-weight:600;color:var(--muted);display:flex;align-items:end;justify-content:center;text-align:center;padding:4px;line-height:1.2}
+.sj .rh{justify-content:flex-start;align-items:center;text-align:left}
+.cell{min-height:58px;border-radius:6px;background:var(--blue2);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-variant-numeric:tabular-nums;transition:background .35s,opacity .35s,transform .35s;padding:4px}
+.cell.x{background:var(--zone);opacity:.45;text-decoration:line-through}
+.cell.keep{background:var(--orange);color:#fff;transform:scale(1.03)}
+.cell b{font-size:15px}
+/* heatmap */
+.heat{display:grid;grid-template-columns:minmax(7.5em,auto) repeat(12,minmax(34px,1fr));gap:2px;font-size:12px;min-width:560px}
+.heat div{display:flex;align-items:center;justify-content:center;min-height:32px;border-radius:3px;font-variant-numeric:tabular-nums}
+.heat .hl{justify-content:flex-end;padding-right:6px;color:var(--muted);white-space:nowrap}
+.heat .ht{writing-mode:vertical-rl;transform:rotate(180deg);color:var(--muted);min-height:92px;justify-content:flex-start;padding:4px 0}
+/* hist svg */
+.hfig{min-height:280px}
+/* evaluation */
+.proto{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;counter-reset:p}
+.proto div{background:var(--zone);border-radius:10px;padding:14px;font-size:15px}
+.proto b{display:block;font:600 1.05rem "Chakra Petch",sans-serif;margin-bottom:4px;color:var(--blue)}
+.evrow{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 4.4em;gap:10px;align-items:center}
+.evbars{display:grid;gap:4px}
+.evbars .track{height:20px}
+/* user recs */
+.lib{display:grid;gap:5px;font-size:14px}
+.lib .row{grid-template-columns:minmax(0,1fr) minmax(0,7em) 4.6em}
+.lib .track{height:14px}
+.why{color:var(--muted);font-size:13px}
+.rec{display:grid;grid-template-columns:2em minmax(0,1fr) auto;gap:4px 10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
+.rec .pos{font:700 1.2rem "Chakra Petch",sans-serif;color:var(--orange)}
+.rec .af{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.rec .why{grid-column:2/4}
+/* quiz */
+.quiz{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.card{background:var(--zone);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.card p.ans{border-left:3px solid var(--lime);padding-left:10px}
+/* timeline */
+.tl{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.tl div{border-top:5px solid var(--blue);padding-top:10px;display:flex;flex-direction:column;gap:6px}
+.tl div:nth-child(3),.tl div:nth-child(4){border-color:var(--orange)}.tl div:nth-child(5){border-color:var(--lime)}
+.tl b{font:700 1.5rem "Chakra Petch",sans-serif;white-space:nowrap}
+/* nav */
+.nav{display:flex;align-items:center;gap:12px;padding:8px max(16px,4vw);border-top:1px solid var(--line);background:var(--bg)}
+.nav .where{flex:1;display:flex;flex-direction:column;gap:5px;font-size:14px}
+.nav .where span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prog{height:5px;background:var(--zone);border-radius:3px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--orange);transition:width .3s}
+.count{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+@media(max-width:760px){.two,.two.eq{grid-template-columns:minmax(0,1fr)}.proto{grid-template-columns:minmax(0,1fr)}.tl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.row{grid-template-columns:minmax(0,8.5em) minmax(0,1fr) 4.6em}.evrow{grid-template-columns:minmax(0,1fr)}.sj{grid-template-columns:minmax(0,6.5em) repeat(4,minmax(0,1fr));font-size:12px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.nav button{padding:0 12px}.fig{min-height:300px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.deck{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main class="deck" id="deck">
+
+<section class="slide cover" data-cap="Portada">
+ <div class="in">
+  <div class="two">
+   <div class="stack">
+    <h1>¿Qué juego sigue?</h1>
+    <p class="lede">Un sistema de recomendación de videojuegos construido con PySpark sobre 200,000 registros reales de Steam. Sin leer una sola reseña: solo <b>quién juega qué y cuánto</b>.</p>
+    <div class="kpis">
+     <div class="kpi"><b>10,016</b><span>jugadores</span></div>
+     <div class="kpi"><b>670</b><span>juegos en el modelo</span></div>
+     <div class="kpi"><b>19,232</b><span>pares de juegos parecidos</span></div>
+    </div>
+    <div class="who">
+     <strong>Kevin Daniel Aguilar Rodriguez</strong>
+     <span>Manejo Masivo de Datos · Proyecto en equipo</span>
+     <span>Universidad Politécnica de Querétaro · Diciembre 2026</span>
+    </div>
+    <p class="small" style="color:#b9cde0">Usa las flechas ← → o los botones de abajo.</p>
+   </div>
+   <div class="fig net" id="net" style="min-height:440px" role="img" aria-label="Grafo de juegos conectados por similitud real del modelo: clústeres de Valve, multijugador, RPG y estrategia"></div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 1 · El problema">
+ <div class="in">
+  <h2>La tienda tiene 5,155 juegos, pero el 59 % de los jugadores solo juega uno de los 670 populares</h2>
+  <div class="two">
+   <div class="stack">
+    <p>El reto de cualquier tienda: <b>¿qué le muestro a esta persona?</b> Leer descripciones y géneros es caro y subjetivo. Hay otra pista, gratuita y masiva: el comportamiento.</p>
+    <div class="panel stack">
+     <h3>Filtrado colaborativo basado en ítems</h3>
+     <p>Si mucha gente que juega <b>Portal</b> también le dedica horas a <b>Portal 2</b>, esos dos juegos se parecen. A quien juegue uno, se le recomienda el otro.</p>
+     <p class="muted small">"Dime con quién juegas y te diré qué jugar."</p>
+    </div>
+    <p class="note">Esta escasez es el reto de fondo: un usuario con un solo juego no aporta ningún par al modelo.</p>
+   </div>
+   <div class="stack">
+    <h3>Cada punto es 1 % de los 10,016 jugadores del modelo, según cuántos juegos tiene</h3>
+    <div class="dots" id="dots" role="img" aria-label="59 por ciento con 1 juego, 21 con 2 a 4, 8 con 5 a 9 y 12 con 10 o más"></div>
+    <div class="legend" id="dotsLeg"></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 2 · Los datos crudos">
+ <div class="in">
+  <h2>200,000 filas sin cabecera: compras mezcladas con horas de juego</h2>
+  <div class="two">
+   <div class="stack">
+    <p>Dataset público de Kaggle <code>tamber/steam-video-games</code>, descargado con <code>kagglehub</code>. Cada fila es un evento de un usuario sobre un juego.</p>
+    <div class="scroll"><table>
+     <tr><th>user_id</th><th>game_title</th><th>behavior</th><th class="n">value</th><th class="n">unused</th></tr>
+     <tr><td>151603712</td><td>The Elder Scrolls V Skyrim</td><td>purchase</td><td class="n">1.0</td><td class="n">0</td></tr>
+     <tr><td>151603712</td><td>The Elder Scrolls V Skyrim</td><td><b>play</b></td><td class="n"><b>273.0</b></td><td class="n">0</td></tr>
+     <tr><td>151603712</td><td>Fallout 4</td><td>purchase</td><td class="n">1.0</td><td class="n">0</td></tr>
+     <tr><td>151603712</td><td>Fallout 4</td><td><b>play</b></td><td class="n"><b>87.0</b></td><td class="n">0</td></tr>
+     <tr><td>151603712</td><td>Spore</td><td>purchase</td><td class="n">1.0</td><td class="n">0</td></tr>
+    </table></div>
+    <p class="small muted">Primeras filas reales del CSV. <code>value</code> cambia de significado según <code>behavior</code>: en una compra siempre vale 1.0; en <code>play</code> son horas.</p>
+   </div>
+   <div class="stack">
+    <h3>Comprar no es jugar</h3>
+    <div class="bars" id="behav"></div>
+    <div class="kpis">
+     <div class="kpi"><b>12,393</b><span>usuarios en el CSV</span></div>
+     <div class="kpi"><b>5,155</b><span>títulos distintos</span></div>
+     <div class="kpi"><b>8.54 MB</b><span>tamaño del archivo</span></div>
+    </div>
+    <p class="note">La columna <code>unused</code> vale 0 en las 200,000 filas: se descarta. Como no hay cabecera, el esquema se asigna con <code>.toDF(...)</code>.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 3 · La limpieza (notebook 01)">
+ <div class="in">
+  <h2>Cuatro filtros dejan una de cada cuatro filas, y todas cuentan una historia real</h2>
+  <div class="two">
+   <div class="fun" id="funnel"></div>
+   <div class="stack">
+<pre><code>df_clean = df_raw.<span class="f">filter</span>(
+    (col(<span class="s">"behavior"</span>) == <span class="s">"play"</span>) &amp; (col(<span class="s">"value"</span>) &gt; <span class="k">0.5</span>)
+).<span class="f">select</span>(
+    col(<span class="s">"user_id"</span>).cast(<span class="s">"string"</span>),
+    trim(col(<span class="s">"game_title"</span>)).alias(<span class="s">"game_title"</span>),
+    col(<span class="s">"value"</span>).cast(<span class="s">"double"</span>).alias(<span class="s">"hours"</span>),
+    <span class="f">log1p</span>(col(<span class="s">"value"</span>)).alias(<span class="s">"score"</span>))
+
+populares = df_clean.groupBy(<span class="s">"game_title"</span>).count() \
+    .filter(col(<span class="s">"count"</span>) &gt;= <span class="k">15</span>)
+df_final = df_clean.join(populares.select(<span class="s">"game_title"</span>),
+                         <span class="s">"game_title"</span>, <span class="s">"inner"</span>)
+df_final.write.parquet(<span class="s">"DATOS/steam_clean.parquet"</span>)</code></pre>
+    <p class="small muted"><b>Por qué cada regla:</b> 0.5 h descarta a quien solo abrió el juego. 15 jugadores evita juegos con tan pocos datos que cualquier coincidencia parecería significativa. El join <code>inner</code> con los populares es la forma de filtrar por una agregación.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 4 · El villano: los outliers">
+ <div class="in">
+  <h2>Un jugador con 11,754 horas pesa 1,399 veces la mediana. log1p lo pone en su lugar</h2>
+  <div class="two eq">
+   <div class="stack">
+    <h3>Horas por interacción (50,257 registros)</h3>
+    <div class="vhist" id="vhist"></div>
+    <div class="vlab" id="vlab"></div>
+    <p class="small muted">Los intervalos crecen hacia la derecha. Media 66 h, mediana 8.4 h: la cola larga jala el promedio.</p>
+   </div>
+   <div class="stack panel">
+    <h3>Prueba la transformación</h3>
+    <label for="hrs">Horas jugadas: <b id="hrsTxt"></b></label>
+    <input type="range" id="hrs" min="0" max="1000" value="620">
+    <div class="readout">
+     <div class="kpi"><b id="rawX"></b><span>veces la mediana en horas</span></div>
+     <div class="kpi" style="border-color:var(--orange)"><b id="logX"></b><span>veces la mediana con log1p</span></div>
+    </div>
+    <p><code>score = log1p(h) = ln(1 + h)</code>. Comprime los valores grandes sin cambiar el orden: quien juega más sigue puntuando más, pero ya no domina el producto punto.</p>
+    <p class="small muted">¿Por qué no <code>log</code> a secas? Con 0.6 h daría −0.51, un score negativo. <code>log1p</code> siempre es positivo para h &gt; 0.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 5 · La herramienta: juegos como vectores">
+ <div class="in">
+  <h2>Cada juego es una flecha; dos juegos se parecen si apuntan hacia el mismo lado</h2>
+  <div class="two">
+   <div class="stack">
+    <p>Cada juego es un vector con una componente por jugador: su <code>score</code>, o 0 si no lo jugó. En el modelo real son 10,016 dimensiones; aquí, para verlo, solo dos jugadores.</p>
+    <div class="panel"><p style="font:600 1.1rem 'JetBrains Mono',monospace;max-width:none">cos(θ) = Σ A·B / ( √ΣA² · √ΣB² )</p>
+    <p class="small muted" style="margin-top:6px">1 = misma dirección (mismo público) · 0 = ningún jugador en común.</p></div>
+    <div class="chips" id="vecBtns"></div>
+    <p id="vecTxt"></p>
+    <p class="small muted">Ejemplo de juguete con dos jugadores ficticios; los valores reales están en los capítulos siguientes.</p>
+   </div>
+   <div class="fig" id="vec" role="img" aria-label="Vectores de juegos en el plano de dos jugadores y el ángulo entre el par elegido"></div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 6 · El mecanismo: self-join (notebook 02)">
+ <div class="in">
+  <h2>La tabla se une consigo misma: cada usuario genera todos los pares de su biblioteca</h2>
+  <div class="two">
+   <div class="stack">
+    <p>Usuario real <code>41606445</code>, con 4 juegos. El join por <code>user_id</code> produce 4 × 4 = 16 filas. Avanza paso a paso:</p>
+    <div class="sj" id="sj"></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+     <button id="sjBtn" type="button">Siguiente paso</button><span id="sjTxt" class="small"></span>
+    </div>
+   </div>
+   <div class="stack">
+<pre><code>a, b = df_ok.alias(<span class="s">"a"</span>), df_ok.alias(<span class="s">"b"</span>)
+pares = a.join(b, col(<span class="s">"a.user_id"</span>) == col(<span class="s">"b.user_id"</span>)) \
+    .filter(col(<span class="s">"a.game_title"</span>) &lt; col(<span class="s">"b.game_title"</span>))
+
+agregado = pares.groupBy(<span class="s">"game_a"</span>, <span class="s">"game_b"</span>).agg(
+    F.count(<span class="s">"*"</span>).alias(<span class="s">"comunes"</span>),
+    F.sum(col(<span class="s">"score_a"</span>) * col(<span class="s">"score_b"</span>)).alias(<span class="s">"producto_punto"</span>))</code></pre>
+    <div class="bars" id="sjNums"></div>
+    <p class="note small">En el plan físico Spark eligió <b>BroadcastHashJoin</b>: la tabla en caché pesa menos de 10 MB (<code>autoBroadcastJoinThreshold</code>), así que se copia a cada ejecutor y no hay shuffle. Con millones de usuarios cambiaría a <b>SortMergeJoin</b>.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 7 · Giro de trama: la fórmula engañosa">
+ <div class="in">
+  <h2>Si el coseno solo mira a los usuarios en común, casi todo par parece gemelo</h2>
+  <div class="two eq">
+   <div class="stack">
+    <div class="fig hfig" id="hist" role="img" aria-label="Histograma: cos solo-comunes concentrado entre 0.7 y 0.95; norma completa concentrada entre 0.05 y 0.25"></div>
+    <div class="legend"><span style="--c:var(--muted)">Solo usuarios en común</span><span style="--c:var(--orange)">Norma completa</span></div>
+    <p class="small">El producto punto solo existe para usuarios con ambos juegos, pero la <b>norma</b> debe usar a <b>todos</b> los jugadores de cada juego. Si un par tiene un solo jugador en común, el coseno restringido vale exactamente 1, sin importar nada más.</p>
+   </div>
+   <div class="stack">
+    <h3>Los 5 vecinos de Portal según cada fórmula</h3>
+    <div class="scroll"><table id="twist"></table></div>
+    <p class="note">Con la norma completa aparecen Portal 2 y la saga Half-Life: mismo estudio, mismo público. Con la fórmula restringida ganan juegos de nicho con 10–14 jugadores en común.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 8 · La capa SQL (notebook 03)">
+ <div class="in">
+  <h2>Tres vistas temporales convierten el modelo en un producto consultable</h2>
+  <div class="two eq">
+   <div class="stack">
+    <div class="bars" id="views"></div>
+    <p>El modelo guarda cada par una vez (<code>game_a &lt; game_b</code>). La vista <code>vecinos</code> lo <b>desdobla</b> con <code>UNION ALL</code> para preguntar "¿qué se parece a X?" sin escribir un <code>OR</code>.</p>
+<pre><code><span class="k">CREATE OR REPLACE TEMP VIEW</span> vecinos <span class="k">AS</span>
+<span class="k">SELECT</span> game_a <span class="k">AS</span> juego, game_b <span class="k">AS</span> recomendado, similitud <span class="k">FROM</span> similitud
+<span class="k">UNION ALL</span>
+<span class="k">SELECT</span> game_b, game_a, similitud <span class="k">FROM</span> similitud</code></pre>
+   </div>
+   <div class="stack">
+<pre><code>spark.sql(<span class="s">"""
+  SELECT recomendado, comunes, ROUND(similitud, 3)
+  FROM vecinos
+  WHERE juego = :juego
+  ORDER BY similitud DESC
+  LIMIT :n"""</span>, args={<span class="s">"juego"</span>: <span class="s">"Garry's Mod"</span>, <span class="s">"n"</span>: <span class="k">10</span>})</code></pre>
+    <p class="note"><b>Consultas parametrizadas</b> (Spark 3.4+): con un f-string, el apóstrofo de <i>Garry's Mod</i> o <i>Sid Meier's</i> rompería el SQL. Con <code>:juego</code> Spark trata el valor como dato, lo que además evita la inyección SQL.</p>
+    <p class="small muted">Más consultas del notebook: <code>percentile_approx</code> para medianas, <code>CASE WHEN</code> para agrupar bibliotecas, <code>ROW_NUMBER() OVER (PARTITION BY juego)</code> para el mejor compañero de cada juego y <code>max_by</code> para explicar recomendaciones.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 9 · Demo: «Si te gustó…»">
+ <div class="in">
+  <h2 id="recTitle">Si te gustó Skyrim…</h2>
+  <div class="chips" id="recBtns"></div>
+  <div class="two">
+   <div class="stack">
+    <p>Elige un juego: las barras son la <b>similitud</b> real del modelo y la cifra pequeña son los jugadores en común. Fíjate en cómo aparecen secuelas y juegos del mismo estudio sin que el modelo conozca el género.</p>
+    <p class="note small" id="recNote"></p>
+   </div>
+   <div class="bars" id="recBars"></div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 10 · Demo: «Para ti»">
+ <div class="in">
+  <h2>Para un usuario se suman los votos de toda su biblioteca</h2>
+  <div class="chips" id="uBtns"></div>
+  <div class="two eq">
+   <div class="stack">
+    <h3 id="uLibT"></h3>
+    <div class="lib" id="uLib"></div>
+   </div>
+   <div class="stack">
+    <p class="panel small" style="font-family:'JetBrains Mono',monospace;max-width:none">afinidad(u, j) = Σ<sub>i ∈ biblioteca</sub> sim(i, j) × score<sub>u,i</sub></p>
+    <div id="uRecs"></div>
+    <p class="small muted">"Porque jugaste" sale de <code>max_by(juego, sim × score)</code>: el juego de su biblioteca que más aportó. Se excluyen los que ya tiene.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 11 · El mapa de los populares">
+ <div class="in">
+  <h2>Entre los 12 más jugados, Garry's Mod es el puente y Counter-Strike clásico va solo</h2>
+  <div class="scroll"><div class="heat" id="heat"></div></div>
+  <p class="small muted">Similitud entre los 12 juegos con más jugadores. Las parejas fuertes rondan 0.35–0.39: Garry's Mod con Team Fortress 2, CS:GO y Terraria, y Left 4 Dead 2 con Team Fortress 2 y Portal 2. Dota 2 tiene 4,197 jugadores, más del doble que cualquier otro, pero su similitud más alta es 0.25: en proporción a su tamaño, comparte poco público.</p>
+ </div>
+</section>
+
+<section class="slide" data-cap="Capítulo 12 · El clímax: ¿funciona?">
+ <div class="in">
+  <h2>Con un juego oculto, el modelo lo encuentra en el 31.4 % de los usuarios; la popularidad, en el 24.2 %</h2>
+  <div class="proto">
+   <div><b>1 · Ocultar</b>A los 2,027 usuarios con 5 o más juegos se les esconde uno, elegido con un hash fijo.</div>
+   <div><b>2 · Reentrenar</b>Se recalcula el modelo completo sin esos juegos. Si no, el modelo ya "vería" la respuesta.</div>
+   <div><b>3 · Medir</b>Hit Rate@N: ¿en qué porcentaje de usuarios aparece el juego oculto entre sus N recomendaciones?</div>
+  </div>
+  <div class="stack" id="eval"></div>
+  <div class="legend"><span style="--c:color-mix(in srgb,var(--muted) 55%,transparent)">Hit@5 (barra delgada)</span><span style="--c:var(--orange)">Hit@10</span></div>
+  <p class="note">El coseno con norma completa supera a la línea base por 7.2 puntos. El coseno solo-comunes queda <b>por debajo</b> de recomendar lo más popular: el giro de trama del capítulo 7 se confirma con números.</p>
+ </div>
+</section>
+
+<section class="slide" data-cap="Epílogo · Límites y siguientes pasos">
+ <div class="in">
+  <h2>Lo que el modelo todavía no puede hacer</h2>
+  <div class="two eq">
+   <div class="stack">
+    <div class="panel stack"><h3>Arranque en frío</h3><p>El 58.9 % de los jugadores tiene un solo juego y 27 de los 670 juegos no alcanzan 10 jugadores en común con nadie. Para ellos el respaldo natural es la popularidad.</p></div>
+    <div class="panel stack"><h3>Sesgo hacia lo masivo</h3><p>Los juegos con muchos jugadores aparecen como vecinos de casi todo (Team Fortress 2 tiene 587 vecinos). Un recomendador real suele mezclar similitud con novedad.</p></div>
+   </div>
+   <div class="stack">
+    <div class="panel stack"><h3>Calidad de datos</h3><p>6 pares (usuario, juego) venían repetidos en el Parquet limpio; se consolidaron sumando horas antes del self-join para no inflar el producto punto.</p></div>
+    <div class="panel stack"><h3>Siguiente paso posible</h3><p>Probar <code>pyspark.ml.recommendation.ALS</code> con <code>implicitPrefs=True</code>, que aprende factores latentes a partir de las horas, y compararlo con el mismo Hit Rate@10.</p></div>
+    <p class="small muted">Colab ejecuta cada notebook en su propia máquina virtual: por eso 02 y 03 regeneran sus entradas si no existen.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Repaso · Autoevaluación">
+ <div class="in">
+  <h2>Pon a prueba lo que aprendiste</h2>
+  <div class="quiz" id="quiz"></div>
+ </div>
+</section>
+
+<section class="slide" data-cap="Resumen · Todo el pipeline">
+ <div class="in">
+  <h2>De 200,000 eventos a una recomendación que le gana a la popularidad</h2>
+  <div class="tl">
+   <div><b>200,000</b><span>filas crudas de Kaggle</span><span class="small muted">CSV sin cabecera · <code>.toDF()</code></span></div>
+   <div><b>50,257</b><span>interacciones limpias</span><span class="small muted">play &gt; 0.5 h · ≥ 15 jugadores · log1p · sin duplicados</span></div>
+   <div><b>811,042</b><span>co-ocurrencias del self-join</span><span class="small muted"><code>game_a &lt; game_b</code></span></div>
+   <div><b>19,232</b><span>pares con ≥ 10 en común</span><span class="small muted">coseno con norma completa → Parquet</span></div>
+   <div><b>31.4 %</b><span>Hit Rate@10</span><span class="small muted">vs 24.2 % de popularidad</span></div>
+  </div>
+  <div class="two eq">
+   <div class="panel stack small">
+    <h3>Archivos del repositorio</h3>
+    <p><code>01_etl_steam.ipynb</code>: descarga, limpieza y <code>steam_clean.parquet</code></p>
+    <p><code>02_modelo_similitud.ipynb</code>: self-join, coseno y <code>steam_similarity.parquet</code></p>
+    <p><code>03_consultas_y_demo.ipynb</code>: vistas SQL, Top-N, gráficas y evaluación</p>
+   </div>
+   <div class="panel stack small">
+    <h3>Las 5 ideas para el examen</h3>
+    <p>1. log1p doma los outliers sin cambiar el orden.</p>
+    <p>2. El self-join por usuario genera los pares; <code>&lt;</code> quita espejos y auto-pares.</p>
+    <p>3. La norma va sobre todos los jugadores, no solo los comunes.</p>
+    <p>4. Las vistas temporales y <code>:parámetros</code> hacen el modelo consultable y seguro.</p>
+    <p>5. Un modelo se valida ocultando datos y comparándolo con una línea base.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+</main>
+<nav class="nav" aria-label="Navegación de diapositivas">
+ <button id="prev" type="button" aria-label="Anterior">←</button>
+ <div class="where"><span id="cap">Portada</span><div class="prog"><i id="bar"></i></div></div>
+ <span class="count" id="count">1 / 16</span>
+ <button id="next" type="button" aria-label="Siguiente">→</button>
+</nav>
+<script>
+{
+const D = {"top15": [["Dota 2", 4197], ["Team Fortress 2", 1977], ["Counter-Strike Global Offensive", 1345], ["Unturned", 876], ["Left 4 Dead 2", 758], ["The Elder Scrolls V Skyrim", 663], ["Garry's Mod", 639], ["Counter-Strike Source", 637], ["Sid Meier's Civilization V", 525], ["Counter-Strike", 477], ["Portal 2", 433], ["Terraria", 428], ["Warframe", 394], ["Borderlands 2", 377], ["Portal", 374]], "recs": {"The Elder Scrolls V Skyrim": [["Fallout New Vegas", 164, 0.385], ["Borderlands 2", 201, 0.378], ["Dishonored", 108, 0.342], ["BioShock Infinite", 129, 0.339], ["Portal 2", 185, 0.31], ["Fallout 4", 100, 0.307], ["Far Cry 3", 103, 0.303], ["Sid Meier's Civilization V", 188, 0.285]], "Portal 2": [["Portal", 201, 0.53], ["Left 4 Dead 2", 214, 0.351], ["Half-Life 2", 126, 0.349], ["Borderlands 2", 149, 0.341], ["The Elder Scrolls V Skyrim", 185, 0.31], ["Half-Life 2 Episode Two", 64, 0.309], ["BioShock Infinite", 99, 0.305], ["Dishonored", 81, 0.298]], "Portal": [["Portal 2", 201, 0.53], ["Half-Life 2", 151, 0.43], ["Half-Life 2 Episode One", 87, 0.409], ["Half-Life 2 Episode Two", 84, 0.402], ["Left 4 Dead 2", 156, 0.275], ["Borderlands", 60, 0.265], ["Team Fortress 2", 207, 0.257], ["Mass Effect", 40, 0.252]], "Sid Meier's Civilization V": [["Sid Meier's Civilization Beyond Earth", 48, 0.323], ["The Elder Scrolls V Skyrim", 188, 0.285], ["XCOM Enemy Unknown", 88, 0.283], ["Fallout New Vegas", 110, 0.274], ["FTL Faster Than Light", 78, 0.267], ["Borderlands 2", 126, 0.26], ["Portal 2", 134, 0.243], ["Crusader Kings II", 45, 0.231]], "Counter-Strike Global Offensive": [["Garry's Mod", 362, 0.371], ["PAYDAY 2", 247, 0.323], ["Team Fortress 2", 545, 0.321], ["Counter-Strike Source", 290, 0.314], ["Left 4 Dead 2", 368, 0.304], ["Unturned", 314, 0.273], ["DayZ", 154, 0.26], ["Rust", 123, 0.258]], "Garry's Mod": [["Team Fortress 2", 408, 0.388], ["Counter-Strike Global Offensive", 362, 0.371], ["Terraria", 198, 0.357], ["Unturned", 262, 0.353], ["Left 4 Dead 2", 243, 0.306], ["PAYDAY 2", 155, 0.296], ["Rust", 104, 0.269], ["Portal 2", 160, 0.265]], "Terraria": [["Starbound", 82, 0.37], ["Magicka", 100, 0.366], ["Garry's Mod", 198, 0.357], ["The Binding of Isaac", 84, 0.279], ["Team Fortress 2", 259, 0.273], ["The Elder Scrolls V Skyrim", 172, 0.27], ["Left 4 Dead 2", 189, 0.27], ["Risk of Rain", 45, 0.267]], "Left 4 Dead 2": [["Left 4 Dead", 130, 0.413], ["Team Fortress 2", 406, 0.367], ["Portal 2", 214, 0.351], ["Killing Floor", 131, 0.349], ["Borderlands 2", 193, 0.326], ["PAYDAY 2", 175, 0.322], ["Alien Swarm", 116, 0.319], ["Grand Theft Auto IV", 129, 0.307]], "Dota 2": [["Counter-Strike Global Offensive", 540, 0.248], ["Team Fortress 2", 557, 0.168], ["Left 4 Dead 2", 309, 0.164], ["PAYDAY 2", 171, 0.14], ["Free to Play", 24, 0.13], ["Warframe", 188, 0.129], ["Counter-Strike", 142, 0.112], ["Portal 2", 157, 0.111]], "Borderlands 2": [["Borderlands", 95, 0.465], ["Borderlands The Pre-Sequel", 55, 0.411], ["Dishonored", 86, 0.38], ["The Elder Scrolls V Skyrim", 201, 0.378], ["BioShock Infinite", 100, 0.36], ["Torchlight II", 102, 0.359], ["Portal 2", 149, 0.341], ["Left 4 Dead 2", 193, 0.326]], "Fallout 4": [["Fallout New Vegas", 77, 0.343], ["The Witcher 3 Wild Hunt", 33, 0.313], ["The Elder Scrolls V Skyrim", 100, 0.307], ["Borderlands 2", 66, 0.276], ["Divinity Original Sin", 24, 0.276], ["METAL GEAR SOLID V THE PHANTOM PAIN", 26, 0.27], ["The Witcher 2 Assassins of Kings Enhanced Edition", 39, 0.267], ["BioShock Infinite", 50, 0.267]], "Grand Theft Auto V": [["DayZ", 66, 0.252], ["PAYDAY 2", 76, 0.25], ["Fallout 4", 58, 0.25], ["Rocket League", 46, 0.226], ["Counter-Strike Global Offensive", 145, 0.224], ["Grand Theft Auto IV", 53, 0.215], ["METAL GEAR SOLID V THE PHANTOM PAIN", 28, 0.204], ["Arma 3", 49, 0.203]], "Football Manager 2014": [["Football Manager 2013", 40, 0.528], ["Football Manager 2015", 32, 0.499], ["Football Manager 2012", 31, 0.444], ["Football Manager 2016", 17, 0.432], ["Football Manager 2011", 12, 0.303], ["Football Manager 2010", 10, 0.246], ["Football Manager 2009", 10, 0.178], ["Sid Meier's Civilization V", 10, 0.044]], "Rocket League": [["Counter-Strike Global Offensive", 106, 0.246], ["Borderlands 2", 59, 0.23], ["Grand Theft Auto V", 46, 0.226], ["H1Z1", 27, 0.216], ["PAYDAY 2", 54, 0.193], ["Garry's Mod", 61, 0.176], ["DayZ", 38, 0.176], ["Left 4 Dead 2", 67, 0.175]]}, "portal_cc": [["The Secret of Monkey Island Special Edition", 12, 0.964, 0.123], ["Outlast", 12, 0.958, 0.091], ["Dragon Age Origins", 14, 0.947, 0.138], ["BIT.TRIP RUNNER", 10, 0.945, 0.105], ["Crysis Warhead", 11, 0.944, 0.135]], "hist_sim": [106, 1137, 2906, 3760, 3610, 2805, 1878, 1157, 782, 436, 271, 121, 81, 44, 39, 19, 15, 12, 10, 11, 7, 6, 5, 3, 1, 2, 3, 0, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "hist_cc": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 5, 7, 7, 26, 38, 49, 107, 207, 317, 498, 763, 1218, 1689, 2191, 2771, 2911, 2862, 2057, 1086, 374, 47], "hours_bins": [4183, 6385, 9158, 7207, 7240, 6964, 3523, 2303, 1871, 802, 446, 175], "top12": ["Dota 2", "Team Fortress 2", "Counter-Strike Global Offensive", "Unturned", "Left 4 Dead 2", "The Elder Scrolls V Skyrim", "Garry's Mod", "Counter-Strike Source", "Sid Meier's Civilization V", "Counter-Strike", "Portal 2", "Terraria"], "heat": [[null, 0.17, 0.25, 0.11, 0.16, 0.11, 0.11, 0.11, 0.08, 0.11, 0.11, 0.1], [0.17, null, 0.32, 0.29, 0.37, 0.22, 0.39, 0.21, 0.16, 0.1, 0.29, 0.27], [0.25, 0.32, null, 0.27, 0.3, 0.2, 0.37, 0.31, 0.12, 0.23, 0.21, 0.23], [0.11, 0.29, 0.27, null, 0.18, 0.12, 0.35, 0.07, 0.09, 0.04, 0.11, 0.23], [0.16, 0.37, 0.3, 0.18, null, 0.25, 0.31, 0.25, 0.17, 0.1, 0.35, 0.27], [0.11, 0.22, 0.2, 0.12, 0.25, null, 0.22, 0.12, 0.28, 0.04, 0.31, 0.27], [0.11, 0.39, 0.37, 0.35, 0.31, 0.22, null, 0.23, 0.14, 0.06, 0.27, 0.36], [0.11, 0.21, 0.31, 0.07, 0.25, 0.12, 0.23, null, 0.09, 0.17, 0.18, 0.12], [0.08, 0.16, 0.12, 0.09, 0.17, 0.28, 0.14, 0.09, null, 0.02, 0.24, 0.22], [0.11, 0.1, 0.23, 0.04, 0.1, 0.04, 0.06, 0.17, 0.02, null, 0.07, 0.04], [0.11, 0.29, 0.21, 0.11, 0.35, 0.31, 0.27, 0.18, 0.24, 0.07, null, 0.26], [0.1, 0.27, 0.23, 0.23, 0.27, 0.27, 0.36, 0.12, 0.22, 0.04, 0.26, null]], "users": [{"id": "151603712", "lib": [["The Elder Scrolls V Skyrim", 273.0], ["Fallout 4", 87.0], ["Spore", 14.9], ["Fallout New Vegas", 12.1], ["Left 4 Dead 2", 8.9], ["HuniePop", 8.5], ["Path of Exile", 8.1], ["Left 4 Dead", 3.3], ["Team Fortress 2", 2.8], ["Tomb Raider", 2.5], ["The Banner Saga", 2.0], ["Dead Island Epidemic", 1.4], ["BioShock Infinite", 1.3], ["Dragon Age Origins - Ultimate Edition", 1.3], ["Fallout 3 - Game of the Year Edition", 0.8], ["Grand Theft Auto IV", 0.6]], "recs": [["Borderlands 2", 7.39, 15, "The Elder Scrolls V Skyrim"], ["Portal 2", 6.46, 15, "The Elder Scrolls V Skyrim"], ["Dishonored", 6.33, 14, "The Elder Scrolls V Skyrim"], ["Magicka", 5.95, 15, "The Elder Scrolls V Skyrim"], ["The Witcher 2 Assassins of Kings Enhanced Edition", 5.56, 13, "The Elder Scrolls V Skyrim"], ["Terraria", 5.52, 15, "The Elder Scrolls V Skyrim"], ["FTL Faster Than Light", 5.31, 13, "The Elder Scrolls V Skyrim"], ["Sid Meier's Civilization V", 5.23, 15, "The Elder Scrolls V Skyrim"]]}, {"id": "101339059", "lib": [["Total War ROME II - Emperor Edition", 1499.0], ["XCOM Enemy Unknown", 693.0], ["Napoleon Total War", 302.0], ["Fallout New Vegas", 264.0], ["Darkest Dungeon", 158.0], ["The Lord of the Rings War in the North", 65.0], ["Total War SHOGUN 2", 51.0], ["Rome Total War", 47.0], ["Total War ATTILA", 45.0], ["Warhammer 40,000 Dawn of War - Game of the Year Edition", 20.0], ["Defense Grid The Awakening", 13.0], ["Medieval II Total War", 11.6], ["Medieval II Total War Kingdoms", 8.4], ["Empire Total War", 4.4], ["Company of Heroes", 3.4], ["Dungeon Defenders", 1.1], ["Magicka", 1.1], ["Fallout 3 - Game of the Year Edition", 0.6]], "recs": [["The Elder Scrolls V Skyrim", 10.15, 18, "Fallout New Vegas"], ["Sid Meier's Civilization V", 9.97, 18, "XCOM Enemy Unknown"], ["Mount & Blade Warband", 9.7, 12, "Total War ROME II - Emperor Edition"], ["FTL Faster Than Light", 8.77, 13, "XCOM Enemy Unknown"], ["Borderlands 2", 7.69, 16, "Fallout New Vegas"], ["Crusader Kings II", 7.34, 10, "Total War ROME II - Emperor Edition"], ["The Witcher 2 Assassins of Kings Enhanced Edition", 7.17, 14, "XCOM Enemy Unknown"], ["Rising Storm/Red Orchestra 2 Multiplayer", 7.1, 12, "Total War ROME II - Emperor Edition"]]}], "selfjoin_user": [["Counter-Strike Condition Zero", 0.9, 0.64], ["Counter-Strike Condition Zero Deleted Scenes", 2.0, 1.1], ["Counter-Strike", 2605.0, 7.87], ["Dota 2", 1.6, 0.96]]};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const fmt = n => n.toLocaleString("es-MX");
+const corto = {"Counter-Strike Global Offensive":"CS:GO","Counter-Strike Source":"CS: Source","The Elder Scrolls V Skyrim":"Skyrim","Sid Meier's Civilization V":"Civilization V","Team Fortress 2":"Team Fortress 2","Left 4 Dead 2":"Left 4 Dead 2"};
+const nom = s => corto[s] || s;
+const bar = (lab, v, max, txt, cls = "") => `<div class="row"><span class="lab" title="${esc(lab)}">${esc(lab)}</span><div class="track"><div class="fill ${cls}" style="width:${(v / max * 100).toFixed(1)}%"></div></div><span class="v">${txt}</span></div>`;
+
+/* ---------- portada: grafo ---------- */
+const N = [["Portal",.07,.27],["Half-Life 2",.06,.58],["Portal 2",.25,.44],["Left 4 Dead 2",.29,.71],["Left 4 Dead",.12,.88],
+ ["Team Fortress 2",.47,.84],["Garry's Mod",.55,.61],["CS:GO",.72,.79],["CS: Source",.92,.66],["PAYDAY 2",.93,.9],["Dota 2",.62,.97],
+ ["Terraria",.69,.45],["Starbound",.83,.52],["Skyrim",.43,.25],["Fallout New Vegas",.27,.07],["Fallout 4",.56,.07],["Borderlands 2",.2,.22],
+ ["Dishonored",.43,.42],["Civilization V",.76,.2],["Civ. Beyond Earth",.95,.08],["XCOM",.96,.3]];
+const E = [["Portal","Portal 2",.53],["Portal","Half-Life 2",.43],["Portal 2","Left 4 Dead 2",.351],["Portal 2","Half-Life 2",.349],["Left 4 Dead 2","Left 4 Dead",.413],
+ ["Left 4 Dead 2","Team Fortress 2",.367],["Team Fortress 2","Garry's Mod",.388],["Garry's Mod","CS:GO",.371],["CS:GO","PAYDAY 2",.323],["CS:GO","CS: Source",.314],
+ ["CS:GO","Team Fortress 2",.321],["Garry's Mod","Terraria",.357],["Terraria","Starbound",.37],["Skyrim","Fallout New Vegas",.385],["Skyrim","Borderlands 2",.378],
+ ["Skyrim","Dishonored",.342],["Skyrim","Fallout 4",.307],["Fallout New Vegas","Fallout 4",.343],["Borderlands 2","Dishonored",.38],["Skyrim","Portal 2",.31],
+ ["Civilization V","Civ. Beyond Earth",.323],["Civilization V","XCOM",.283],["Civilization V","Skyrim",.285],["Dota 2","CS:GO",.248],["Portal 2","Borderlands 2",.341]];
+const net = $("net");
+const sNet = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+net.appendChild(sNet);
+const drawNet = () => {
+  const W = net.clientWidth, H = net.clientHeight, px = 14, py = 22;
+  const P = {}; N.forEach(([n, x, y]) => P[n] = [px + x * (W - 2 * px), py + y * (H - 2 * py)]);
+  const showAll = W >= 460;
+  const edges = E.map(([a, b, s]) => {
+    const [x1, y1] = P[a], [x2, y2] = P[b], len = Math.hypot(x2 - x1, y2 - y1).toFixed(0);
+    return `<line class="edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${(1 + (s - .24) * 22).toFixed(1)}" opacity="${(.35 + (s - .24) * 2).toFixed(2)}" style="--len:${len}"/>`;
+  }).join("");
+  const nodes = N.map(([n, x]) => {
+    const [cx, cy] = P[n], right = x > .78, keep = showAll || ["Portal","Skyrim","CS:GO","Civilization V","Garry's Mod"].includes(n);
+    return `<circle cx="${cx}" cy="${cy}" r="6" fill="#ff8c4a" stroke="#0f2b46" stroke-width="2"/>` +
+      (keep ? `<text class="lbl" x="${cx + (right ? -10 : 10)}" y="${cy + 4}" text-anchor="${right ? "end" : "start"}">${esc(n)}</text>` : "");
+  }).join("");
+  sNet.innerHTML = edges + nodes;
+};
+const roNet = new ResizeObserver(drawNet); roNet.observe(net);
+
+/* ---------- cap 1: puntos ---------- */
+const grupos = [["1 juego", 59, "var(--orange)"], ["2–4 juegos", 21, "var(--blue)"], ["5–9 juegos", 8, "color-mix(in srgb,var(--blue) 55%,var(--bg))"], ["10 o más", 12, "var(--lime)"]];
+$("dots").innerHTML = grupos.map(([, n, c]) => `<i style="background:${c}"></i>`.repeat(n)).join("");
+$("dotsLeg").innerHTML = grupos.map(([l, n, c]) => `<span style="--c:${c}">${l}: <b>${n} %</b></span>`).join("");
+
+/* ---------- cap 2 y 3 ---------- */
+$("behav").innerHTML = bar("purchase (compras)", 129511, 129511, fmt(129511), "q") + bar("play (horas)", 70489, 129511, fmt(70489));
+const F = [[200000, "Registros crudos", "purchase + play"], [70489, "Solo play", "behavior == 'play'"], [59227, "Más de 0.5 horas", "value > 0.5"],
+  [50263, "Juegos con ≥ 15 jugadores", "670 juegos · steam_clean.parquet"], [50257, "Sin duplicados", "6 pares consolidados en el notebook 02"]];
+$("funnel").innerHTML = F.map(([n, t, s], i) => `<div class="fstep"><div><div class="fbar" style="width:${n / 2000}%;background:${i > 2 ? "var(--orange)" : "var(--blue)"}">${Math.round(n / 2000)} %</div><small>${t} · <code>${esc(s)}</code></small></div><span class="num">${fmt(n)}</span></div>`).join("");
+
+/* ---------- cap 4: outliers ---------- */
+const HB = D.hours_bins, HL = ["0.5","1","2","5","10","20","50","100","200","500","1k","2k+"], hmax = Math.max(...HB);
+$("vhist").innerHTML = HB.map((v, i) => `<i style="height:${(v / hmax * 100).toFixed(1)}%;animation-delay:${i * 40}ms" title="${fmt(v)} interacciones"></i>`).join("");
+$("vlab").innerHTML = HL.map(l => `<span>${l}</span>`).join("");
+const MED = 8.4, hrs = $("hrs");
+const toH = v => 0.6 * Math.pow(11754 / 0.6, v / 1000);
+const upd = () => {
+  const h = toH(+hrs.value);
+  $("hrsTxt").textContent = (h < 10 ? h.toFixed(1) : fmt(Math.round(h))) + " h";
+  $("rawX").textContent = (h / MED).toFixed(h / MED < 10 ? 1 : 0) + "×";
+  $("logX").textContent = (Math.log1p(h) / Math.log1p(MED)).toFixed(1) + "×";
+};
+hrs.addEventListener("input", upd); upd();
+
+/* ---------- cap 5: vectores ---------- */
+const V = [["Portal", 4.2, 3.6], ["Portal 2", 4.6, 3.1], ["Dota 2", .6, 5.8], ["Football Manager", 5.6, .4]];
+const PARES = [[0, 1], [0, 2], [2, 3]];
+let par = 0;
+$("vecBtns").innerHTML = PARES.map(([a, b], i) => `<button type="button" id="vp${i}" aria-pressed="${i === 0}">${V[a][0]} vs ${V[b][0]}</button>`).join("");
+const vec = $("vec");
+const sVec = document.createElementNS("http://www.w3.org/2000/svg", "svg"); vec.appendChild(sVec);
+const cosV = (a, b) => (a[1] * b[1] + a[2] * b[2]) / (Math.hypot(a[1], a[2]) * Math.hypot(b[1], b[2]));
+const drawVec = () => {
+  const W = vec.clientWidth, H = vec.clientHeight, m = 44, s = Math.min(W - m - 20, H - m - 20) / 6.4;
+  const X = v => m + v * s, Y = v => H - m - v * s;
+  const [ia, ib] = PARES[par], cs = getComputedStyle(document.body);
+  let out = `<line x1="${m}" y1="${H - m}" x2="${X(6.3)}" y2="${H - m}" stroke="currentColor" opacity=".35"/><line x1="${m}" y1="${H - m}" x2="${m}" y2="${Y(6.3)}" stroke="currentColor" opacity=".35"/>`;
+  out += `<text x="${X(6.3)}" y="${H - m + 26}" text-anchor="end" fill="currentColor" font-size="13">score de Ana →</text><text x="${m - 8}" y="${Y(6.3) - 8}" fill="currentColor" font-size="13">↑ score de Beto</text>`;
+  V.forEach((g, i) => {
+    const act = i === ia || i === ib, col = act ? "var(--orange)" : "var(--muted)";
+    out += `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(g[1])}" y2="${Y(g[2])}" stroke="${col}" stroke-width="${act ? 4 : 2}" opacity="${act ? 1 : .4}" stroke-linecap="round"/><circle cx="${X(g[1])}" cy="${Y(g[2])}" r="${act ? 6 : 4}" fill="${col}" opacity="${act ? 1 : .5}"/>`;
+    out += `<text x="${X(g[1]) + 9}" y="${Y(g[2]) - 9}" fill="currentColor" font-size="14" font-weight="${act ? 600 : 400}" opacity="${act ? 1 : .6}" style="paint-order:stroke;stroke:${cs.backgroundColor};stroke-width:4px">${g[0]}</text>`;
+  });
+  const a1 = Math.atan2(V[ia][2], V[ia][1]), a2 = Math.atan2(V[ib][2], V[ib][1]), r = 1.3 * s;
+  const [p1, p2] = [[X(0) + r * Math.cos(a1), Y(0) - r * Math.sin(a1)], [X(0) + r * Math.cos(a2), Y(0) - r * Math.sin(a2)]];
+  out += `<path d="M${p1[0]},${p1[1]} A${r},${r} 0 0 ${a1 > a2 ? 1 : 0} ${p2[0]},${p2[1]}" fill="none" stroke="var(--blue)" stroke-width="3"/>`;
+  sVec.innerHTML = out;
+  const c = cosV(V[ia], V[ib]), ang = Math.acos(Math.min(1, c)) * 180 / Math.PI;
+  $("vecTxt").innerHTML = `<b>${V[ia][0]}</b> y <b>${V[ib][0]}</b>: ángulo de ${ang.toFixed(0)}°, cos = <b class="${c > .9 ? "good" : "bad"}">${c.toFixed(3)}</b>. ${c > .9 ? "Mismo público: se recomiendan entre sí." : "Públicos distintos: no se recomiendan."}`;
+};
+const roVec = new ResizeObserver(drawVec); roVec.observe(vec);
+$("vecBtns").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  par = +b.id.slice(2);
+  PARES.forEach((_, i) => $("vp" + i).setAttribute("aria-pressed", String(i === par)));
+  drawVec();
+});
+
+/* ---------- cap 6: self-join ---------- */
+const SJ = D.selfjoin_user.slice().sort((a, b) => a[0] < b[0] ? -1 : 1);
+const SJN = {"Counter-Strike": "Counter-Strike", "Counter-Strike Condition Zero": "CS Condition Zero", "Counter-Strike Condition Zero Deleted Scenes": "CS CZ Deleted Scenes", "Dota 2": "Dota 2"};
+let paso = 0;
+const PASOS = ["16 filas: cada juego del usuario contra cada juego del usuario.", "Se descartan los 4 auto-pares (A, A): un juego siempre es igual a sí mismo.",
+  "Se descartan los 6 espejos: (B, A) ya está como (A, B). Eso es lo que hace game_a < game_b.", "Quedan 6 pares = 4 × 3 / 2. Cada celda guarda score_a × score_b, que después se suma en el groupBy."];
+const drawSJ = () => {
+  let h = `<div class="h"></div>` + SJ.map(g => `<div class="h">${esc(SJN[g[0]])}</div>`).join("");
+  SJ.forEach((ga, i) => {
+    h += `<div class="h rh">${esc(SJN[ga[0]])}<br>score ${ga[2]}</div>`;
+    SJ.forEach((gb, j) => {
+      const cls = (paso >= 1 && i === j) || (paso >= 2 && i > j) ? "x" : paso >= 3 && i < j ? "keep" : "";
+      const txt = paso >= 3 && i < j ? `<b>${(ga[2] * gb[2]).toFixed(2)}</b><span>${ga[2]} × ${gb[2]}</span>` : i === j ? "A = A" : i > j ? "espejo" : "par";
+      h += `<div class="cell ${cls}">${paso === 0 ? "fila" : txt}</div>`;
+    });
+  });
+  $("sj").innerHTML = h;
+  $("sjTxt").textContent = `Paso ${paso + 1} de 4: ${PASOS[paso]}`;
+  $("sjBtn").textContent = paso === 3 ? "Reiniciar" : "Siguiente paso";
+};
+$("sjBtn").addEventListener("click", () => { paso = (paso + 1) % 4; drawSJ(); });
+drawSJ();
+$("sjNums").innerHTML = bar("Co-ocurrencias", 811042, 811042, "811,042") + bar("Pares distintos", 160055, 811042, "160,055") + bar("≥ 10 en común", 19232, 811042, "19,232", "o");
+
+/* ---------- cap 7: giro ---------- */
+const hist = $("hist");
+const sH = document.createElementNS("http://www.w3.org/2000/svg", "svg"); hist.appendChild(sH);
+const drawHist = () => {
+  const W = hist.clientWidth, H = hist.clientHeight, ml = 8, mb = 28, mt = 30, bw = (W - ml * 2) / 40;
+  const mx = Math.max(...D.hist_sim, ...D.hist_cc), y = v => (H - mb - mt) * v / mx;
+  let o = "";
+  [["hist_cc", "var(--muted)", .6], ["hist_sim", "var(--orange)", .95]].forEach(([k, c, op]) => D[k].forEach((v, i) => {
+    if (v) o += `<rect x="${ml + i * bw + 1}" y="${H - mb - y(v)}" width="${Math.max(bw - 2, 1)}" height="${y(v)}" fill="${c}" opacity="${op}"/>`;
+  }));
+  const tk = W < 520 ? [0, .5, 1] : [0, .2, .4, .6, .8, 1];
+  o += `<line x1="${ml}" x2="${W - ml}" y1="${H - mb}" y2="${H - mb}" stroke="currentColor" opacity=".4"/>`;
+  o += tk.map(t => `<text x="${ml + t * 40 * bw}" y="${H - 8}" font-size="13" fill="currentColor" text-anchor="${t === 0 ? "start" : t === 1 ? "end" : "middle"}">${t}</text>`).join("");
+  o += `<text x="${ml + 4 * bw}" y="${mt - 10}" font-size="14" fill="currentColor" font-weight="600">pares por valor del coseno</text>`;
+  sH.innerHTML = o;
+};
+const roHist = new ResizeObserver(drawHist); roHist.observe(hist);
+$("twist").innerHTML = `<tr><th>Solo comunes ✗</th><th class="n">cos</th><th>Norma completa ✓</th><th class="n">sim</th></tr>` +
+  D.portal_cc.map((r, i) => `<tr><td>${esc(r[0])} <span class="muted small">(${r[1]})</span></td><td class="n bad">${r[2].toFixed(3)}</td><td>${esc(D.recs.Portal[i][0])} <span class="muted small">(${D.recs.Portal[i][1]})</span></td><td class="n good">${D.recs.Portal[i][2].toFixed(3)}</td></tr>`).join("");
+
+/* ---------- cap 8 ---------- */
+$("views").innerHTML = bar("interacciones", 50257, 50257, "50,257") + bar("similitud", 19232, 50257, "19,232", "o") + bar("vecinos (× 2)", 38464, 50257, "38,464", "g");
+
+/* ---------- cap 9: si te gustó ---------- */
+const JUEGOS = Object.keys(D.recs);
+let jSel = "The Elder Scrolls V Skyrim";
+$("recBtns").innerHTML = JUEGOS.map((j, i) => `<button type="button" id="rj${i}" aria-pressed="${j === jSel}">${esc(nom(j))}</button>`).join("");
+const NOTAS = {"Football Manager 2014": "Las 7 primeras recomendaciones son otras ediciones de Football Manager: el modelo encontró la saga solo por su público.",
+  "Dota 2": "Dota 2 tiene el público más grande, pero sus similitudes son bajas (máx. 0.248): con 4,197 jugadores, ningún otro juego comparte una parte grande de su público.",
+  "Portal": "Portal → Portal 2 (0.53) es de las similitudes más altas entre juegos con cientos de jugadores; le sigue la saga Half-Life, también de Valve.",
+  "Borderlands 2": "Aparecen Borderlands y The Pre-Sequel: el modelo descubre la saga sin saber que comparten nombre."};
+const drawRec = () => {
+  const r = D.recs[jSel];
+  $("recTitle").textContent = `Si te gustó ${nom(jSel)}…`;
+  $("recBars").innerHTML = r.map(([n, c, s]) => bar(n, s, .55, `${s.toFixed(3)}<br><span class="muted small">${c} en común</span>`, "o")).join("");
+  $("recNote").textContent = NOTAS[jSel] || `Los vecinos de ${nom(jSel)} comparten público: la similitud más alta es ${r[0][2].toFixed(3)} con ${r[0][0]} (${r[0][1]} jugadores en común).`;
+  const box = $("recBars"); box.classList.remove("on"); void box.offsetWidth; box.classList.add("on");
+};
+$("recBtns").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  jSel = JUEGOS[+b.id.slice(2)];
+  JUEGOS.forEach((j, i) => $("rj" + i).setAttribute("aria-pressed", String(j === jSel)));
+  drawRec();
+});
+drawRec();
+
+/* ---------- cap 10: para ti ---------- */
+const PERF = ["El fan de Skyrim", "El estratega"];
+let uSel = 0;
+$("uBtns").innerHTML = D.users.map((u, i) => `<button type="button" id="us${i}" aria-pressed="${i === 0}">${PERF[i]} · ${u.id}</button>`).join("");
+const drawU = () => {
+  const u = D.users[uSel], mx = Math.log1p(u.lib[0][1]);
+  $("uLibT").textContent = `Biblioteca: ${u.lib.length} juegos (barra = score log1p)`;
+  $("uLib").innerHTML = u.lib.slice(0, 10).map(([g, h]) => `<div class="row"><span class="lab" title="${esc(g)}">${esc(g)}</span><div class="track"><div class="fill" style="width:${(Math.log1p(h) / mx * 100).toFixed(1)}%"></div></div><span class="v">${fmt(h)} h</span></div>`).join("") +
+    (u.lib.length > 10 ? `<p class="small muted">y ${u.lib.length - 10} juegos más con menos horas.</p>` : "");
+  $("uRecs").innerHTML = u.recs.slice(0, 6).map(([g, a, ap, pq], i) => `<div class="rec"><span class="pos">${i + 1}</span><b>${esc(g)}</b><span class="af">${a.toFixed(2)}</span><span class="why">${ap} juegos de su biblioteca votan · porque jugaste ${esc(pq)}</span></div>`).join("");
+};
+$("uBtns").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  uSel = +b.id.slice(2);
+  D.users.forEach((_, i) => $("us" + i).setAttribute("aria-pressed", String(i === uSel)));
+  drawU();
+});
+drawU();
+
+/* ---------- cap 11: heatmap ---------- */
+const T = D.top12.map(nom);
+let hh = `<div></div>` + T.map(t => `<div class="ht">${esc(t)}</div>`).join("");
+D.heat.forEach((row, i) => {
+  hh += `<div class="hl">${esc(T[i])}</div>` + row.map((v, j) => v == null ? `<div style="background:var(--zone)"></div>` :
+    `<div title="${esc(T[i])} · ${esc(T[j])}: ${v}" style="background:color-mix(in srgb,var(--orange) ${Math.round(v / .39 * 100)}%,var(--bg));color:${v > .25 ? "#fff" : "inherit"}">${v.toFixed(2).slice(1)}</div>`).join("");
+});
+$("heat").innerHTML = hh;
+
+/* ---------- cap 12: evaluación ---------- */
+const EV = [["Popularidad (línea base)", 17.5, 24.2, "q"], ["Coseno solo-comunes", 13.8, 20.6, "q"], ["Coseno norma completa", 23.7, 31.4, "o"]];
+$("eval").innerHTML = EV.map(([n, h5, h10, c]) => `<div class="evrow"><b>${n}</b><div class="evbars"><div class="track" style="height:10px"><div class="fill q" style="width:${h5 / 35 * 100}%"></div></div><div class="track"><div class="fill ${c === "o" ? "o" : "q"}" style="width:${h10 / 35 * 100}%;${c === "o" ? "" : "opacity:.85"}"></div></div></div><span class="v" style="text-align:right;white-space:nowrap"><span class="small muted">${h5} %</span><br><b>${h10} %</b></span></div>`).join("");
+
+/* ---------- repaso ---------- */
+const Q = [
+ ["¿Por qué se usa log1p(horas) y no las horas directamente?", "Porque las horas tienen una cola enorme (máx. 11,754 h, 1,399× la mediana). log1p comprime los extremos sin cambiar el orden y, a diferencia de log, nunca da negativo para h > 0."],
+ ["¿Qué eliminan los filtros play y value > 0.5?", "Las compras (129,511 filas, no dicen si se jugó) y las aperturas de prueba de menos de media hora. Quedan 59,227 interacciones reales."],
+ ["¿Qué elimina la condición game_a < game_b en el self-join?", "Los auto-pares (A, A) y los espejos (B, A). Reduce el trabajo a la mitad y deja cada par una sola vez."],
+ ["¿Por qué exigir ≥ 10 jugadores en común?", "Para que la similitud tenga respaldo estadístico. Con pocos jugadores cualquier coincidencia parece fuerte. De 160,055 pares quedan 19,232."],
+ ["¿Por qué la norma debe calcularse con todos los jugadores del juego?", "Porque restringida a los comunes casi todo par sale entre 0.7 y 0.95 (con 1 jugador en común vale 1 siempre). Con la norma completa, un par solo puntúa alto si comparte buena parte de su público."],
+ ["¿Por qué Spark eligió BroadcastHashJoin en el self-join?", "Porque la tabla en caché pesa menos de spark.sql.autoBroadcastJoinThreshold (10 MB). Se copia a cada ejecutor y se evita el shuffle. Con datos masivos usaría SortMergeJoin."],
+ ["¿Para qué sirve la vista vecinos con UNION ALL?", "El modelo guarda cada par una vez. La vista lo duplica en ambos sentidos para consultar 'qué se parece a X' con un simple WHERE juego = :juego."],
+ ["¿Por qué usar consultas parametrizadas en spark.sql?", "Títulos como Garry's Mod tienen apóstrofo y romperían un f-string. Con :juego el valor se trata como dato: no rompe la consulta y evita la inyección SQL."],
+ ["En la evaluación, ¿por qué recalcular el modelo con los datos de entrenamiento?", "Si el modelo se calcula con todos los datos ya incluye el juego oculto: sería hacer trampa (fuga de datos)."],
+ ["¿Qué es el arranque en frío y cuánto afecta aquí?", "No poder recomendar sin historial. El 58.9 % de los usuarios tiene un solo juego y 27 juegos no tienen vecinos. Para ellos se usa la popularidad."]
+];
+$("quiz").innerHTML = Q.map(([q, a], i) => `<div class="card"><b>${i + 1}. ${esc(q)}</b><button type="button" id="q${i}" aria-expanded="false">Ver respuesta</button><p class="ans" hidden>${esc(a)}</p></div>`).join("");
+$("quiz").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const a = b.nextElementSibling, abierto = !a.hidden;
+  a.hidden = abierto; b.textContent = abierto ? "Ver respuesta" : "Ocultar"; b.setAttribute("aria-expanded", String(!abierto));
+});
+
+/* ---------- navegación ---------- */
+const deck = $("deck"), slides = [...document.querySelectorAll(".slide")], n = slides.length;
+let cur = -1;
+const marcar = i => {
+  if (i === cur) return;
+  cur = i;
+  slides.forEach((s, j) => s.classList.toggle("on", j === i));
+  $("cap").textContent = slides[i].dataset.cap;
+  $("count").textContent = `${i + 1} / ${n}`;
+  $("bar").style.width = `${(i + 1) / n * 100}%`;
+  $("prev").disabled = i === 0; $("next").disabled = i === n - 1;
+  if (location.hash !== `#s${i + 1}`) history.replaceState(null, "", `#s${i + 1}`);
+};
+const ir = i => { i = Math.max(0, Math.min(n - 1, i)); slides[i].scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", inline: "start", block: "nearest"}); };
+const ioSl = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && e.intersectionRatio > .6) marcar(slides.indexOf(e.target)); }), {root: deck, threshold: [.6]});
+slides.forEach(s => ioSl.observe(s));
+$("prev").addEventListener("click", () => ir(cur - 1));
+$("next").addEventListener("click", () => ir(cur + 1));
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input")) return;
+  if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); ir(cur + 1); }
+  else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); ir(cur - 1); }
+  else if (e.key === "Home") ir(0); else if (e.key === "End") ir(n - 1);
+});
+const desdeHash = () => { const m = /^#s(\d+)$/.exec(location.hash); return m ? +m[1] - 1 : 0; };
+window.addEventListener("hashchange", () => { const k = desdeHash(); if (k !== cur) ir(k); });
+const k0 = desdeHash();
+if (k0) { deck.scrollLeft = deck.clientWidth * k0; }
+marcar(Math.max(0, Math.min(n - 1, k0)));
+}
+</script>
+</body>
+</html>
