@@ -1,0 +1,8 @@
+pyspark==3.5.3
+kagglehub
+pandas
+numpy
+matplotlib
+notebook
+nbconvert
+ipykernel

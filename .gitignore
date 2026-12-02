@@ -1,0 +1,12 @@
+# Entorno local
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+
+# Datos generados por los notebooks (se descargan / recalculan en cada ejecución)
+DATOS/
+*.parquet
+*.csv
+spark-warehouse/
+metastore_db/
+derby.log
