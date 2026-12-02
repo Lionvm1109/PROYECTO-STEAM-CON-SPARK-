@@ -60,7 +60,7 @@ Este proyecto fue desarrollado para la materia de **Manejo Masivo de Datos** rep
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 # Requiere un JDK 17; ajustar JAVA_HOME en env.sh si está en otra ruta
-./ejecutar.sh   # ejecuta 02 y 03 y guarda las salidas en los notebooks
+./ejecutar.sh   # ejecuta 01, 02 y 03 en orden y guarda las salidas en los notebooks
 ```
 
 ---
@@ -75,6 +75,6 @@ PROYECTO-STEAM-CON-SPARK-/
 │   ├── 02_modelo_similitud.ipynb # [COMPLETADO] Lectura de Parquet, Self-Join y Similitud del Coseno
 │   └── 03_consultas_y_demo.ipynb # [COMPLETADO] Consultas spark.sql(), recomendaciones Top-N y gráficas
 ├── requirements.txt              # Dependencias para ejecución local
-├── env.sh / ejecutar.sh          # JDK + venv y ejecución de los notebooks 02 y 03
+├── env.sh / ejecutar.sh          # JDK + venv y ejecución de los notebooks 01, 02 y 03
 └── README.md                     # Documentación técnica y contexto del proyecto
 ```

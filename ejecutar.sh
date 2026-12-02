@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Ejecuta los notebooks del modelo (02) y de consultas (03) en modo local,
-# guardando las salidas dentro de cada notebook.
-# El notebook 01 se deja con sus salidas originales de Colab.
+# Ejecuta los tres notebooks en orden (01 ETL → 02 modelo → 03 consultas) en modo local,
+# guardando las salidas dentro de cada notebook. Se borra DATOS/ para regenerar todo desde cero.
 #
 # Requisitos: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 #             y un JDK 17 (ver env.sh)
@@ -9,7 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source env.sh
 
-for nb in notebooks/02_modelo_similitud.ipynb notebooks/03_consultas_y_demo.ipynb; do
+rm -rf notebooks/DATOS
+for nb in notebooks/01_etl_steam.ipynb notebooks/02_modelo_similitud.ipynb notebooks/03_consultas_y_demo.ipynb; do
   [ -f "$nb" ] || continue
   echo ">> Ejecutando $nb"
   .venv/bin/python -m nbconvert --to notebook --execute --inplace \
