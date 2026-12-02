@@ -1,4 +1,5 @@
 pyspark==3.5.3
+setuptools   # PySpark 3.5 usa distutils en toPandas(); Python 3.12 ya no lo trae
 kagglehub
 pandas
 numpy
